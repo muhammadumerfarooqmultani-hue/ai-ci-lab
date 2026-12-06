@@ -9,13 +9,22 @@ df = pd.DataFrame({
     "lines_changed": rng.integers(5, 1500, n),
     "deps_updated": rng.integers(0, 8, n),
 })
+# Task 2 features
+# test_duration_trend: % change of test-suite duration vs recent builds
+#   (positive = tests getting slower, a warning sign)
+# author_recent_commits: commits by the same author in the last 30 days
+#   (more recent activity = more familiar with the code)
+df["test_duration_trend"] = rng.normal(0, 10, n).round(1)
+df["author_recent_commits"] = rng.integers(0, 30, n)
 
-# TODO 1: failure score grows with every feature (+ negative intercept + noise)
+# TODO 1: failure score grows with risky features (+ negative intercept + noise)
 score = (
     0.04 * df["files_changed"]
     + 0.0015 * df["lines_changed"]
     + 0.25 * df["deps_updated"]
-    - 3.2
+    + 0.06 * df["test_duration_trend"]
+    - 0.06 * df["author_recent_commits"]
+    - 2.33
     + rng.normal(0, 0.5, n)
 )
 
