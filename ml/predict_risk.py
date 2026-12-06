@@ -5,7 +5,10 @@ import sys
 import joblib
 import pandas as pd
 
-FEATURES = ["files_changed", "lines_changed", "deps_updated"]
+FEATURES = [
+    "files_changed", "lines_changed", "deps_updated",
+    "test_duration_trend", "author_recent_commits",
+]
 
 
 def git(*args):
@@ -29,7 +32,24 @@ def diff_features(base):
     return {"files_changed": files, "lines_changed": lines, "deps_updated": deps}
 
 
+def author_recent_commits():
+    """Commits in the last 30 days by the author of the newest commit."""
+    author = git("log", "-1", "--format=%ae").strip()
+    log = git("log", "--since=30.days", f"--author={author}", "--format=%H")
+    return len(log.splitlines())
+
+
+def test_duration_trend():
+    """% change in test-suite duration, supplied by CI (0 when unknown)."""
+    try:
+        return float(os.environ.get("TEST_DURATION_TREND", "0"))
+    except ValueError:
+        return 0.0
+
+
 feats = diff_features(sys.argv[1] if len(sys.argv) > 1 else "origin/main")
+feats["test_duration_trend"] = test_duration_trend()
+feats["author_recent_commits"] = author_recent_commits()
 
 # TODO 1: load the model and get the failure probability
 model = joblib.load("ml/model.joblib")
