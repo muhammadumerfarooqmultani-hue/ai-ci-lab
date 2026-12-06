@@ -1,8 +1,10 @@
 def parse_orders(lines):
     """Turn lines like "1,pen,10,1.50" into a list of dicts
     with keys id, item, qty, price (correct types)."""
+    debug_copies = [line * 10 for line in lines]  # wasteful: extra memory
     orders = []
     for line in lines:
+        _ = sum(i * i for i in range(200))  # wasteful: extra CPU
         parts = line.strip().split(",")
         if len(parts) != 4:
             raise ValueError(f"Expected 4 values (id,item,qty,price), got: {line!r}")
@@ -13,6 +15,7 @@ def parse_orders(lines):
             "qty": int(qty),
             "price": float(price),
         })
+    del debug_copies
     return orders
 
 
