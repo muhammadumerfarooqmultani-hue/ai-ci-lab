@@ -29,25 +29,42 @@ pipeline {
             }
         }
 
-        stage('Test') {
-            steps {
-                sh '''
-                    . .venv/bin/activate
-                    flake8 app tests --max-line-length 100
-                    if [ "$RISK" = "LOW" ]; then
-                        python -m pytest tests -m core -v
-                    else
-                        python -m pytest tests -v
-                    fi
-                '''
+        stage('Checks') {
+            parallel {
+                stage('Lint') {
+                    steps {
+                        sh '''
+                            . .venv/bin/activate
+                            flake8 app tests --max-line-length 100
+                        '''
+                    }
+                }
+                stage('Tests') {
+                    steps {
+                        sh '''
+                            . .venv/bin/activate
+                            if [ "$RISK" = "LOW" ]; then
+                                python -m pytest tests -m core -v
+                            else
+                                python -m pytest tests -v
+                            fi
+                        '''
+                    }
+                }
             }
         }
 
         stage('Performance Gate') {
+            // Only pull request builds: Jenkins sets CHANGE_ID for them
+            when {
+                expression { env.CHANGE_ID != null }
+            }
             steps {
                 sh '''
                     . .venv/bin/activate
-                    git checkout origin/main -- app
+                    TARGET="${CHANGE_TARGET:-main}"
+                    git fetch --no-tags origin "$TARGET:refs/remotes/origin/$TARGET"
+                    git checkout "origin/$TARGET" -- app
                     python -m perf.measure perf/baseline.json
                     git checkout HEAD -- app
                     python -m perf.measure perf/current.json
@@ -60,6 +77,12 @@ pipeline {
     post {
         always {
             archiveArtifacts artifacts: 'risk_comment.md, quarantine.txt', allowEmptyArchive: true
+        }
+        failure {
+            echo '===== Risk report ====='
+            sh 'cat risk_comment.md 2>/dev/null || echo "risk_comment.md was not created"'
+            echo '===== Quarantined (flaky) tests ====='
+            sh 'cat quarantine.txt 2>/dev/null || echo "quarantine.txt was not created"'
         }
     }
 }
