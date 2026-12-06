@@ -10,6 +10,9 @@ permissions:
 jobs:
   risk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read        # checkout
+      pull-requests: write  # create / update the risk comment
     outputs:
       level: ${{ steps.risk.outputs.level }}
     steps:
@@ -37,6 +40,29 @@ jobs:
 
       - name: Add risk report to job summary
         run: cat risk_comment.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post or update risk comment on the PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- ai-risk-report -->';
+            const body = `${marker}\n${fs.readFileSync('risk_comment.md', 'utf8')}`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+              core.info(`Updated comment ${existing.id}`);
+            } else {
+              const { data } = await github.rest.issues.createComment({ owner, repo, issue_number, body });
+              core.info(`Created comment ${data.id}`);
+            }
 
       - name: Detect flaky tests
         run: python ml/flaky.py
