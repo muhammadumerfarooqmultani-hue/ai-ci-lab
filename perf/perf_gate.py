@@ -1,24 +1,45 @@
 import json
+import os
 import sys
 
-LIMIT = 0.10  # fail if more than 10% slower
+# metric -> (environment variable, default allowed increase)
+CHECKS = {
+    "p95_ms": ("PERF_P95_LIMIT", 0.10),
+    "p99_ms": ("PERF_P99_LIMIT", 0.20),
+    "peak_kb": ("PERF_MEM_LIMIT", 0.15),
+}
 
 
-def load_p95(path):
+def load(path):
     with open(path, encoding="utf-8") as fh:
-        return json.load(fh)["p95_ms"]
+        return json.load(fh)
 
 
-# TODO 1: read both p95 values
-baseline = load_p95("perf/baseline.json")
-current = load_p95("perf/current.json")
+def limit_for(env_name, default):
+    try:
+        return float(os.environ.get(env_name, default))
+    except ValueError:
+        print(f"Ignoring invalid {env_name}={os.environ[env_name]!r}, using {default}")
+        return default
 
-# TODO 2: fail if current is more than 10% worse
-if current > baseline * (1 + LIMIT):
-    change = (current / baseline - 1) * 100
-    print(f"Performance regression: p95 {current:.3f} ms vs baseline "
-          f"{baseline:.3f} ms (+{change:.1f}%, limit {LIMIT:.0%})")
+
+baseline = load("perf/baseline.json")
+current = load("perf/current.json")
+
+failed = []
+print(f"{'metric':<8} {'baseline':>10} {'current':>10} {'change':>8} {'limit':>6}  result")
+for metric, (env_name, default) in CHECKS.items():
+    limit = limit_for(env_name, default)
+    base, cur = baseline[metric], current[metric]
+    change = cur / base - 1
+    ok = change <= limit
+    if not ok:
+        failed.append(metric)
+    print(f"{metric:<8} {base:>10.3f} {cur:>10.3f} {change:>+8.1%} {limit:>6.0%}  "
+          f"{'OK' if ok else 'FAIL'}")
+
+if failed:
+    print(f"Performance gate FAILED: {', '.join(failed)} worse than allowed")
     sys.exit(1)
 
-# TODO 3
-print(f"Performance OK (p95 {current:.3f} ms vs baseline {baseline:.3f} ms)")
+print("Performance OK")
